@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>จิกซอว์</title>
-<meta name="claude:search" content="A black jigsaw board that starts empty. Clicking a piece slot reveals that part of a group photo, one piece at a time, until the whole picture shows. A counter tracks how many pieces are placed, with fullscreen and reset buttons.">
+<meta name="claude:search" content="A black jigsaw board that starts empty. Clicking a piece slot reveals that part of a group photo, one piece at a time, until the whole picture shows. A counter tracks placed pieces; host controls reveal everything, undo, reset and go fullscreen, with keyboard shortcuts.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500&display=swap" rel="stylesheet">
 <style>
@@ -37,6 +37,24 @@ svg{display:block;width:100%;height:100%;overflow:visible}
 .pc.on{fill-opacity:0;stroke-opacity:0}
 .pc.on:hover{fill:#fff;fill-opacity:.06}
 .done{color:var(--ink)}
+header{transition:opacity .3s}
+.fsmode header{position:fixed;inset:0 0 auto 0;z-index:2;background:linear-gradient(#000e,#0000)}
+.fsmode main{padding:0}
+.fsmode .board{max-width:calc(100vh * 1129 / 565)}
+.idle header,.bar-off header{opacity:0;pointer-events:none}
+.idle,.idle .pc{cursor:none}
+.bar-off:not(.fsmode) main{padding-top:max(3vw,14px)}
+.bar-off:not(.fsmode) .board{max-width:calc((100vh - 2*max(3vw,14px)) * 1129 / 565)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111;border:1px solid var(--line);border-radius:6px;padding:8px 14px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:3;white-space:nowrap}
+.toast.show{opacity:1}
+dialog{background:#0b0b0b;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:22px 26px;max-width:min(92vw,420px)}
+dialog::backdrop{background:#000c}
+dialog h2{font-size:17px;font-weight:500;margin:0 0 12px}
+dialog table{border-collapse:collapse;width:100%}
+dialog td{padding:6px 0;vertical-align:top}
+dialog td:first-child{width:5.5em;color:var(--mute);white-space:nowrap}
+kbd{font:inherit;border:1px solid var(--line);border-radius:4px;padding:0 6px;color:var(--ink)}
+dialog button{margin-top:16px}
 @media (prefers-reduced-motion:reduce){.pc{transition:none}}
 @media (max-width:600px){h1{width:100%}}
 </style>
@@ -45,8 +63,11 @@ svg{display:block;width:100%;height:100%;overflow:visible}
 <header>
   <h1>จิกซอว์</h1>
   <span class="count" id="count" aria-live="polite">ใส่แล้ว <b>0</b> / 40</span>
-  <button id="fs" type="button">เต็มจอ</button>
+  <button id="undo" type="button">ย้อนกลับ</button>
+  <button id="all" type="button">เปิดทั้งหมด</button>
   <button id="reset" type="button">เริ่มใหม่</button>
+  <button id="fs" type="button">เต็มจอ</button>
+  <button id="keys" type="button">คีย์ลัด</button>
 </header>
 <main>
   <div class="board" id="board">
@@ -56,6 +77,19 @@ svg{display:block;width:100%;height:100%;overflow:visible}
     </svg>
   </div>
 </main>
+<div class="toast" id="toast" role="status"></div>
+<dialog id="help">
+  <h2>คีย์ลัด</h2>
+  <table>
+    <tr><td><kbd>F</kbd></td><td>เข้าหรือออกจากโหมดเต็มจอ</td></tr>
+    <tr><td><kbd>A</kbd></td><td>เปิดทุกชิ้น (กดสองครั้ง)</td></tr>
+    <tr><td><kbd>R</kbd></td><td>เริ่มใหม่ ปิดทุกชิ้น (กดสองครั้ง)</td></tr>
+    <tr><td><kbd>Z</kbd></td><td>ย้อนกลับการกดล่าสุด</td></tr>
+    <tr><td><kbd>H</kbd></td><td>ซ่อนหรือแสดงแถบปุ่มด้านบน</td></tr>
+    <tr><td><kbd>K</kbd></td><td>เปิดหรือปิดหน้าคีย์ลัดนี้</td></tr>
+  </table>
+  <button id="help-close" type="button">ปิด</button>
+</dialog>
 <script>
 {
 const E={"xs":[0,114,227,342,458,573,688,802,916,1031,1129],"ys":[0,144,284,426,565],"v":[[[75,1,16,21],[214,-1,16,19],[354,1,17,19],[498,-1,24,21]],[[81,-1,18,22],[213,1,17,19],[364,-1,19,16],[495,1,16,21]],[[72,1,20,19],[218,-1,18,17],[355,1,17,22],[496,-1,18,22]],[[90,-1,16,22],[200,1,16,17],[357,-1,16,22],[491,1,16,21]],[[84,1,16,21],[210,-1,16,21],[357,1,17,22],[493,-1,16,22]],[[82,-1,16,22],[205,1,16,16],[358,-1,16,20],[489,1,16,21]],[[72,1,20,19],[211,-1,16,21],[348,1,16,17],[491,-1,16,18]],[[72,-1,20,19],[209,1,17,21],[362,-1,16,21],[498,1,16,21]],[[72,1,20,19],[220,-1,16,18],[350,1,17,22],[504,-1,22,18]]],"h":[[[61,-1,16,20],[173,1,19,22],[285,-1,16,22],[404,1,16,22],[517,-1,19,22],[634,1,16,22],[751,-1,16,21],[863,1,16,22],[972,-1,17,19],[1080,1,16,16]],[[51,1,16,16],[167,-1,21,22],[287,1,16,20],[402,-1,17,20],[515,1,19,16],[635,-1,23,22],[739,1,17,17],[864,-1,19,22],[973,1,20,19],[1087,-1,17,20]],[[53,-1,20,22],[170,1,20,19],[279,-1,23,22],[412,1,19,17],[521,-1,21,22],[635,1,18,22],[740,-1,16,16],[875,1,22,16],[978,-1,18,22],[1091,1,16,19]]]};
@@ -106,20 +140,84 @@ function render(){
   P.forEach((el,n)=>{const v=on.has(n);el.classList.toggle('on',v);el.setAttribute('aria-pressed',v)});
   count.innerHTML=on.size===N?'<span class="done">ครบทุกชิ้นแล้ว</span>':'ใส่แล้ว <b>'+on.size+'</b> / '+N;
 }
-function toggle(n){on.has(n)?on.delete(n):on.add(n);save();render()}
-g.addEventListener('click',e=>{const n=e.target.dataset&&e.target.dataset.n;if(n!=null)toggle(+n)});
-g.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.dataset.n!=null){e.preventDefault();toggle(+e.target.dataset.n)}});
+const hist=[];
+function commit(next){hist.push(new Set(on));if(hist.length>200)hist.shift();on=next;save();render()}
+function toggle(n){const s=new Set(on);s.has(n)?s.delete(n):s.add(n);commit(s)}
+g.addEventListener('click',e=>{const n=e.target.dataset&&e.target.dataset.n;if(n!=null){toggle(+n);if(e.detail)e.target.blur()}});
+g.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.dataset.n!=null){e.preventDefault();e.stopPropagation();toggle(+e.target.dataset.n)}});
 
-const rb=document.getElementById('reset'); let armed=null;
-rb.addEventListener('click',()=>{
-  if(armed){clearTimeout(armed);armed=null;rb.classList.remove('warn');rb.textContent='เริ่มใหม่';on.clear();save();render();return}
-  rb.classList.add('warn');rb.textContent='กดอีกครั้งเพื่อล้าง';
-  armed=setTimeout(()=>{armed=null;rb.classList.remove('warn');rb.textContent='เริ่มใหม่'},3000);
+const toastEl=document.getElementById('toast');let tt=null;
+function toast(msg){toastEl.textContent=msg;toastEl.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>toastEl.classList.remove('show'),2200)}
+
+function undo(){if(!hist.length){toast('ไม่มีอะไรให้ย้อนกลับ');return}on=hist.pop();save();render();toast('ย้อนกลับแล้ว')}
+let staging=[];
+function revealAll(){
+  staging.forEach(clearTimeout);staging=[];
+  const rest=[];for(let n=0;n<N;n++)if(!on.has(n))rest.push(n);
+  if(!rest.length)return;
+  hist.push(new Set(on));
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  rest.sort((a,b)=>((a%NC)+Math.floor(a/NC))-((b%NC)+Math.floor(b/NC)));
+  rest.forEach((n,k)=>staging.push(setTimeout(()=>{on.add(n);save();render()},reduce?0:k*45)));
+}
+function resetAll(){staging.forEach(clearTimeout);staging=[];if(!on.size)return;commit(new Set())}
+
+// two-press confirm, shared by buttons and keys
+const armed={};
+function confirmTwice(id,label,msg,fn){
+  const b=document.getElementById(id);
+  if(armed[id]){clearTimeout(armed[id]);delete armed[id];b.classList.remove('warn');b.textContent=label;fn();return}
+  b.classList.add('warn');b.textContent='กดอีกครั้ง';toast(msg);
+  armed[id]=setTimeout(()=>{delete armed[id];b.classList.remove('warn');b.textContent=label},3000);
+}
+const doAll=()=>confirmTwice('all','เปิดทั้งหมด','กดอีกครั้งเพื่อเปิดทุกชิ้น',revealAll);
+const doReset=()=>confirmTwice('reset','เริ่มใหม่','กดอีกครั้งเพื่อปิดทุกชิ้น',resetAll);
+document.getElementById('all').addEventListener('click',doAll);
+document.getElementById('reset').addEventListener('click',doReset);
+document.getElementById('undo').addEventListener('click',undo);
+
+// fullscreen: on by default, entered on the first click or key press (browsers need one)
+const FSK=KEY+'-fs';let wantFs=true;
+try{wantFs=localStorage.getItem(FSK)!=='0'}catch(e){}
+const fsOK=!!(document.documentElement.requestFullscreen);
+async function enterFs(){if(!fsOK||document.fullscreenElement)return;try{await document.documentElement.requestFullscreen({navigationUI:'hide'})}catch(e){}}
+async function setFs(v){wantFs=v;try{localStorage.setItem(FSK,v?'1':'0')}catch(e){}
+  if(v)await enterFs();else if(document.fullscreenElement){try{await document.exitFullscreen()}catch(e){}}}
+const toggleFs=()=>setFs(!document.fullscreenElement);
+document.getElementById('fs').addEventListener('click',e=>{e.stopPropagation();toggleFs()});
+document.addEventListener('pointerdown',()=>{if(wantFs)enterFs()},true);
+const fsBtn=document.getElementById('fs');
+function fsUI(){const f=!!document.fullscreenElement;document.body.classList.toggle('fsmode',f);fsBtn.textContent=f?'ออกจากเต็มจอ':'เต็มจอ';if(!f)document.body.classList.remove('idle')}
+document.addEventListener('fullscreenchange',fsUI);
+
+// in fullscreen the control bar and cursor hide after a few idle seconds
+let idleT=null;
+function wake(){document.body.classList.remove('idle');clearTimeout(idleT);if(document.fullscreenElement)idleT=setTimeout(()=>document.body.classList.add('idle'),2500)}
+document.addEventListener('pointermove',wake);document.addEventListener('fullscreenchange',wake);
+
+let barOff=false;
+function toggleBar(){barOff=!barOff;document.body.classList.toggle('bar-off',barOff);toast(barOff?'ซ่อนแถบปุ่มแล้ว กด H เพื่อแสดง':'แสดงแถบปุ่มแล้ว')}
+
+const help=document.getElementById('help');
+function toggleHelp(){if(help.open)help.close();else{try{help.showModal()}catch(e){help.setAttribute('open','')}}}
+document.getElementById('keys').addEventListener('click',toggleHelp);
+document.getElementById('help-close').addEventListener('click',()=>help.close());
+
+document.addEventListener('keydown',e=>{
+  if(e.altKey||e.metaKey&&e.key.toLowerCase()!=='z')return;
+  const k=e.key.toLowerCase(), code=e.code;
+  const is=(ch,c)=>k===ch||code===c;
+  if(wantFs&&!document.fullscreenElement&&!is('f','KeyF'))enterFs();
+  if(is('z','KeyZ')){e.preventDefault();undo();return}
+  if(e.ctrlKey)return;
+  if(help.open&&!is('k','KeyK'))return;
+  if(is('f','KeyF')){e.preventDefault();toggleFs()}
+  else if(is('a','KeyA')){e.preventDefault();doAll()}
+  else if(is('r','KeyR')){e.preventDefault();doReset()}
+  else if(is('h','KeyH')){e.preventDefault();toggleBar()}
+  else if(is('k','KeyK')||k==='?'){e.preventDefault();toggleHelp()}
 });
-document.getElementById('fs').addEventListener('click',async()=>{
-  try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch(e){}
-});
-render();
+fsUI();render();
 }
 </script>
 </body>
